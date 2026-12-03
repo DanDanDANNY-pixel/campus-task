@@ -1,0 +1,247 @@
+import { TaskRepositoryImpl } from "../../data/repositories/TaskRepositoryImpl.js";
+import { makeTaskUseCases } from "../../domain/usecases/taskUseCases.js";
+import { moderationService } from "../../domain/services/moderationService.js";
+import { cacheStorage } from "../../data/local/cacheStorage.js";
+
+const repository = new TaskRepositoryImpl();
+const useCases = makeTaskUseCases(repository);
+
+export const AppViewModel = {
+  state: {
+    route: cacheStorage.getUser() ? "feed" : "login",
+    authMode: "register",
+    feedFilter: "Todas",
+    draftPostType: "Tarea",
+    dmTab: "accepted",
+    selectedDmId: null,
+    profileTab: "wallet",
+    historyFilter: "Todas",
+    user: cacheStorage.getUser(),
+    selectedTaskId: null,
+    tasks: [],
+    dms: cacheStorage.getDms(),
+    online: navigator.onLine,
+  },
+
+  listeners: [],
+
+  subscribe(fn) {
+    this.listeners.push(fn);
+  },
+
+  notify() {
+    this.listeners.forEach((fn) => fn(this.state));
+  },
+
+  async init() {
+    this.state.tasks = await useCases.listTasks();
+    this.state.dms = cacheStorage.getDms();
+    window.addEventListener("online", () => {
+      this.state.online = true;
+      this.notify();
+    });
+    window.addEventListener("offline", () => {
+      this.state.online = false;
+      this.notify();
+    });
+    this.notify();
+  },
+
+  navigate(route, selectedTaskId = null) {
+    this.state.route = route;
+    if (selectedTaskId !== null) this.state.selectedTaskId = selectedTaskId;
+    this.state.selectedDmId = null;
+    this.notify();
+  },
+
+  setAuthMode(mode) {
+    this.state.authMode = mode;
+    this.notify();
+  },
+
+  setFeedFilter(filter) {
+    this.state.feedFilter = filter;
+    this.notify();
+  },
+
+  setDraftPostType(type) {
+    this.state.draftPostType = type;
+    this.notify();
+  },
+
+  setDmTab(tab) {
+    this.state.dmTab = tab;
+    this.state.selectedDmId = null;
+    this.notify();
+  },
+
+  openDm(dmId) {
+    this.state.selectedDmId = dmId;
+    this.state.route = "messages";
+    this.notify();
+  },
+
+  closeDm() {
+    this.state.selectedDmId = null;
+    this.state.route = "messages";
+    this.notify();
+  },
+
+  openOrRequestDm({ peerName, peerRole, peerEmail }) {
+    let existing = this.state.dms.find((d) => d.peerEmail === peerEmail);
+    if (!existing) {
+      existing = {
+        id: `dm-${Date.now()}`,
+        peerName,
+        peerRole,
+        peerEmail,
+        status: "pending_outgoing",
+        messages: [],
+      };
+      this.state.dms = [existing, ...this.state.dms];
+      cacheStorage.saveDms(this.state.dms);
+    }
+    this.state.dmTab = existing.status === "pending" ? "pending" : "accepted";
+    this.state.selectedDmId = existing.id;
+    this.state.route = "messages";
+    this.notify();
+  },
+
+  acceptDmRequest(dmId) {
+    this.state.dms = this.state.dms.map((d) =>
+      d.id === dmId ? { ...d, status: "accepted" } : d
+    );
+    cacheStorage.saveDms(this.state.dms);
+    this.state.dmTab = "accepted";
+    this.notify();
+  },
+
+  rejectDmRequest(dmId) {
+    this.state.dms = this.state.dms.filter((d) => d.id !== dmId);
+    cacheStorage.saveDms(this.state.dms);
+    this.state.selectedDmId = null;
+    this.notify();
+  },
+
+  sendDmMessage(dmId, rawText) {
+    const check = moderationService.validateText(rawText);
+    if (!check.allowed) throw new Error(check.reason);
+    const sender = this.state.user?.fullName || "Yo";
+    const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    this.state.dms = this.state.dms.map((d) =>
+      d.id === dmId
+        ? { ...d, messages: [...(d.messages || []), { sender, text: check.cleanText, time }] }
+        : d
+    );
+    cacheStorage.saveDms(this.state.dms);
+    this.notify();
+  },
+
+  setProfileTab(tab) {
+    this.state.profileTab = tab;
+    this.notify();
+  },
+
+  setHistoryFilter(filter) {
+    this.state.historyFilter = filter;
+    this.notify();
+  },
+
+  login({ email, firstName, lastNameP, lastNameM, role, roleCode }) {
+    if (!email || !email.includes("@")) {
+      throw new Error("Ingresa un correo institucional válido.");
+    }
+    if (this.state.authMode === "register" && role !== "Estudiante") {
+      if (roleCode !== "CAMPUS-2026") {
+        throw new Error("Código de autorización inválido para ese rol (usa CAMPUS-2026 en modo demo).");
+      }
+    }
+    const user = cacheStorage.createUserProfile({
+      email,
+      firstName,
+      lastNameP,
+      lastNameM,
+      role,
+    });
+    cacheStorage.saveUser(user);
+    this.state.user = user;
+    this.navigate("feed");
+  },
+
+  updateProfile(updates) {
+    const updated = { ...this.state.user, ...updates };
+    cacheStorage.saveUser(updated);
+    this.state.user = updated;
+    this.notify();
+  },
+
+  withdrawFunds() {
+    const user = this.state.user;
+    if (!user || user.balance <= 0) throw new Error("No tienes saldo disponible para retirar.");
+    const amount = user.balance;
+    const newTx = {
+      id: `tx-${Date.now()}`,
+      title: `Retiro a ${user.paymentMethod}`,
+      date: "Ahora mismo",
+      amount,
+      type: "expense",
+    };
+    this.updateProfile({
+      balance: 0,
+      transactions: [newTx, ...(user.transactions || [])],
+    });
+  },
+
+  logout() {
+    cacheStorage.saveUser(null);
+    this.state.user = null;
+    this.navigate("login");
+  },
+
+  async createTask(payload) {
+    await useCases.publishTask({
+      ...payload,
+      authorName: this.state.user?.fullName || "Estudiante",
+      authorRole: this.state.user?.role || "Estudiante",
+      requesterEmail: this.state.user?.email || "estudiante@campus.edu.mx",
+    });
+    this.state.tasks = await useCases.listTasks();
+    this.navigate("feed");
+  },
+
+  async acceptTask(id) {
+    await useCases.acceptTask(id);
+    this.state.tasks = await useCases.listTasks();
+    this.notify();
+  },
+
+  async completeTask(id) {
+    await useCases.completeTask(id);
+    this.state.tasks = await useCases.listTasks();
+    this.notify();
+  },
+
+  async toggleLike(id) {
+    await useCases.toggleLike(id);
+    this.state.tasks = await useCases.listTasks();
+    this.notify();
+  },
+
+  async reportPost(id) {
+    await useCases.reportPost(id);
+    this.state.tasks = await useCases.listTasks();
+    this.notify();
+  },
+
+  async sendMessage(id, text) {
+    await useCases.addChatMessage(id, this.state.user?.fullName || "Yo", text);
+    this.state.tasks = await useCases.listTasks();
+    this.notify();
+  },
+
+  async deleteTask(id) {
+    await useCases.removeTask(id, this.state.user);
+    this.state.tasks = await useCases.listTasks();
+    this.navigate("feed");
+  },
+};

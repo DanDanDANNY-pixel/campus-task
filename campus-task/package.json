@@ -1,0 +1,13 @@
+{
+  "name": "campus-task-pwa",
+  "version": "1.5.0",
+  "description": "Campus Task - Aplicacion PWA responsiva de economia colaborativa y comunidad hiperlocal (Clean Architecture)",
+  "scripts": {
+    "lint": "eslint src/",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "eslint": "^8.57.0",
+    "prettier": "^3.2.5"
+  }
+}
