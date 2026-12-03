@@ -76,13 +76,15 @@ LoginScreen.bind = (vm, state) => {
     if (codeGroup) codeGroup.style.display = needsCode ? "flex" : "none";
   });
 
-  document.getElementById("login-form")?.addEventListener("submit", (e) => {
+  document.getElementById("login-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
     const isRegister = state.authMode !== "login";
     try {
-      vm.login({
+      await vm.login({
         email,
+        password,
         firstName: isRegister ? document.getElementById("first-name").value.trim() : "",
         lastNameP: isRegister ? document.getElementById("last-p").value.trim() : "",
         lastNameM: isRegister ? document.getElementById("last-m").value.trim() : "",
@@ -90,7 +92,7 @@ LoginScreen.bind = (vm, state) => {
         roleCode: isRegister ? document.getElementById("role-code")?.value.trim() : "",
       });
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message || "Error de autenticación con Firebase");
     }
   });
 };

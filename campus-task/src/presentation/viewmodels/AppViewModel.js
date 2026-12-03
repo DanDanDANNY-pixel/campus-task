@@ -2,6 +2,8 @@ import { TaskRepositoryImpl } from "../../data/repositories/TaskRepositoryImpl.j
 import { makeTaskUseCases } from "../../domain/usecases/taskUseCases.js";
 import { moderationService } from "../../domain/services/moderationService.js";
 import { cacheStorage } from "../../data/local/cacheStorage.js";
+import { firebaseAuthApi } from "../../data/remote/firebaseConfig.js";
+import { taskApi } from "../../data/remote/taskApi.js";
 
 const repository = new TaskRepositoryImpl();
 const useCases = makeTaskUseCases(repository);
@@ -147,32 +149,52 @@ export const AppViewModel = {
     this.notify();
   },
 
-  login({ email, firstName, lastNameP, lastNameM, role, roleCode }) {
+  async login({ email, password, firstName, lastNameP, lastNameM, role, roleCode }) {
     if (!email || !email.includes("@")) {
       throw new Error("Ingresa un correo institucional válido.");
+    }
+    if (!password || password.length < 6) {
+      throw new Error("La contraseña debe tener al menos 6 caracteres.");
     }
     if (this.state.authMode === "register" && role !== "Estudiante") {
       if (roleCode !== "CAMPUS-2026") {
         throw new Error("Código de autorización inválido para ese rol (usa CAMPUS-2026 en modo demo).");
       }
     }
-    const user = cacheStorage.createUserProfile({
-      email,
-      firstName,
-      lastNameP,
-      lastNameM,
-      role,
-    });
+
+    let user = null;
+    if (navigator.onLine) {
+      if (this.state.authMode === "register") {
+        await firebaseAuthApi.register(email, password);
+        user = cacheStorage.createUserProfile({ email, firstName, lastNameP, lastNameM, role });
+        await taskApi.saveUserProfile(user);
+      } else {
+        await firebaseAuthApi.login(email, password);
+        const cloudUser = await taskApi.fetchUserProfile(email);
+        user = cloudUser || cacheStorage.createUserProfile({ email, firstName, lastNameP, lastNameM, role });
+      }
+    } else {
+      user = cacheStorage.createUserProfile({ email, firstName, lastNameP, lastNameM, role });
+    }
+
     cacheStorage.saveUser(user);
     this.state.user = user;
+    this.state.tasks = await useCases.listTasks();
     this.navigate("feed");
   },
 
-  updateProfile(updates) {
+  async updateProfile(updates) {
     const updated = { ...this.state.user, ...updates };
     cacheStorage.saveUser(updated);
     this.state.user = updated;
     this.notify();
+    if (navigator.onLine && updated.email) {
+      try {
+        await taskApi.saveUserProfile(updated);
+      } catch (err) {
+        console.warn("Error guardando perfil en Firestore:", err.message);
+      }
+    }
   },
 
   withdrawFunds() {
@@ -192,7 +214,10 @@ export const AppViewModel = {
     });
   },
 
-  logout() {
+  async logout() {
+    try {
+      await firebaseAuthApi.logout();
+    } catch (_e) {}
     cacheStorage.saveUser(null);
     this.state.user = null;
     this.navigate("login");
