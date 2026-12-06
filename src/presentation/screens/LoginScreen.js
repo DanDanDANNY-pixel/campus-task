@@ -2,6 +2,29 @@ import { ROLES } from "../../domain/models/Task.js";
 import { showToast } from "../components/uiKit.js";
 
 export function LoginScreen(state) {
+  if (state.pending2FA) {
+    return `
+      <main class="auth-container">
+        <div class="card" style="text-align:center;">
+          <img src="icons/icon-192.png" alt="Logo Campus Task" style="width:64px; height:64px; border-radius:16px; margin-bottom:10px;" />
+          <h2 style="font-size:1.25rem; margin-bottom:6px;">Verificación en 2 Pasos (2FA)</h2>
+          <p class="meta" style="margin-bottom:16px;">
+            Enviamos un código de 6 dígitos a <strong>${state.pending2FA.user.email}</strong>. Revisa tu bandeja de entrada o spam.
+          </p>
+          <form id="twofa-form" style="text-align:left;">
+            <div class="form-group">
+              <label for="otp-code">Código de seguridad (6 dígitos)</label>
+              <input id="otp-code" class="input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" required style="text-align:center; font-size:1.3rem; letter-spacing:6px; font-weight:700;" />
+            </div>
+            <button type="submit" class="btn btn-primary" style="margin-bottom:8px;">Verificar y entrar</button>
+            <button type="button" id="resend-2fa" class="btn btn-secondary" style="margin-bottom:8px;">Reenviar código</button>
+            <button type="button" id="cancel-2fa" class="btn btn-secondary">Volver</button>
+          </form>
+        </div>
+      </main>
+    `;
+  }
+
   const isRegister = state.authMode !== "login";
 
   return `
@@ -65,6 +88,28 @@ export function LoginScreen(state) {
 }
 
 LoginScreen.bind = (vm, state) => {
+  if (state.pending2FA) {
+    document.getElementById("twofa-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = document.getElementById("otp-code").value.trim();
+      try {
+        await vm.verify2FA(code);
+        showToast("Identidad verificada (2FA)");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+    document.getElementById("resend-2fa")?.addEventListener("click", async () => {
+      try {
+        await vm.resend2FA();
+        showToast("Código reenviado a tu correo");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+    document.getElementById("cancel-2fa")?.addEventListener("click", () => vm.cancel2FA());
+    return;
+  }
   document.querySelectorAll("[data-auth-mode]").forEach((btn) => {
     btn.addEventListener("click", () => vm.setAuthMode(btn.dataset.authMode));
   });

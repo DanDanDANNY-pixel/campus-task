@@ -1,4 +1,4 @@
-const CACHE_NAME = "campus-task-v9";
+const CACHE_NAME = "campus-task-v11";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const ASSETS = [
   "./src/domain/models/Task.js",
   "./src/domain/repository/TaskRepository.js",
   "./src/domain/services/moderationService.js",
+  "./src/domain/services/twoFactorService.js",
   "./src/domain/usecases/taskUseCases.js",
   "./src/data/local/cacheStorage.js",
   "./src/data/remote/firebaseConfig.js",

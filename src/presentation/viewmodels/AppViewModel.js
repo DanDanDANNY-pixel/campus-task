@@ -1,6 +1,7 @@
 import { TaskRepositoryImpl } from "../../data/repositories/TaskRepositoryImpl.js";
 import { makeTaskUseCases } from "../../domain/usecases/taskUseCases.js";
 import { moderationService } from "../../domain/services/moderationService.js";
+import { twoFactorService } from "../../domain/services/twoFactorService.js";
 import { cacheStorage } from "../../data/local/cacheStorage.js";
 import { firebaseAuthApi } from "../../data/remote/firebaseConfig.js";
 import { taskApi } from "../../data/remote/taskApi.js";
@@ -12,6 +13,7 @@ export const AppViewModel = {
   state: {
     route: cacheStorage.getUser() ? "feed" : "login",
     authMode: "register",
+    pending2FA: null,
     feedFilter: "Todas",
     draftPostType: "Tarea",
     dmTab: "accepted",
@@ -177,10 +179,9 @@ export const AppViewModel = {
       user = cacheStorage.createUserProfile({ email, firstName, lastNameP, lastNameM, role });
     }
 
-    cacheStorage.saveUser(user);
-    this.state.user = user;
-    this.state.tasks = await useCases.listTasks();
-    this.navigate("feed");
+    await twoFactorService.sendChallengeEmail(user);
+    this.state.pending2FA = { user };
+    this.notify();
   },
 
   async updateProfile(updates) {
@@ -214,12 +215,39 @@ export const AppViewModel = {
     });
   },
 
+  async verify2FA(code) {
+    const result = twoFactorService.verifyCode(code);
+    const verifiedUser = {
+      ...this.state.pending2FA.user,
+      twoFactorVerified: true,
+      sessionToken: result.token,
+    };
+    cacheStorage.saveUser(verifiedUser);
+    this.state.user = verifiedUser;
+    this.state.pending2FA = null;
+    this.state.tasks = await useCases.listTasks();
+    this.navigate("feed");
+  },
+
+  async resend2FA() {
+    if (!this.state.pending2FA?.user) return;
+    await twoFactorService.sendChallengeEmail(this.state.pending2FA.user);
+  },
+
+  cancel2FA() {
+    twoFactorService.clear();
+    this.state.pending2FA = null;
+    this.notify();
+  },
+
   async logout() {
     try {
       await firebaseAuthApi.logout();
     } catch (_e) {}
+    twoFactorService.clear();
     cacheStorage.saveUser(null);
     this.state.user = null;
+    this.state.pending2FA = null;
     this.navigate("login");
   },
 
