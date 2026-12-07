@@ -1,12 +1,13 @@
-import { AppViewModel } from "./viewmodels/AppViewModel.js";
+import { AppViewModel, isSessionVerified } from "./viewmodels/AppViewModel.js";
 import { routes } from "./navigation/router.js";
 import { TopBar, SidebarNav, BottomNav } from "./components/uiKit.js";
 
 const appEl = document.getElementById("app");
 
 function render(state) {
-  const Screen = routes[state.route] || routes.feed;
-  const showNav = state.route !== "login";
+  const effectiveRoute = isSessionVerified(state.user) ? state.route : "login";
+  const Screen = routes[effectiveRoute] || routes.login;
+  const showNav = effectiveRoute !== "login";
   const pendingDmCount = (state.dms || []).filter((d) => d.status === "pending").length;
 
   appEl.innerHTML = `
@@ -14,10 +15,10 @@ function render(state) {
     ${
       showNav
         ? `<div class="workspace-layout">
-            ${SidebarNav(state.route, pendingDmCount)}
+            ${SidebarNav(effectiveRoute, pendingDmCount)}
             ${Screen(state)}
            </div>
-           ${BottomNav(state.route, pendingDmCount)}`
+           ${BottomNav(effectiveRoute, pendingDmCount)}`
         : Screen(state)
     }
   `;
@@ -31,9 +32,11 @@ function render(state) {
 
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
+    const register = () => {
       navigator.serviceWorker.register("./sw.js").catch((err) => console.error("SW error:", err));
-    });
+    };
+    if (document.readyState === "complete") register();
+    else window.addEventListener("load", register);
   }
 }
 

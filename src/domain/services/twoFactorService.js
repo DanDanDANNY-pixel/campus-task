@@ -7,6 +7,9 @@ const EMAILJS_CONFIG = {
   publicKey: "sOAx9DNinptA9dNH2",
 };
 
+export const MAX_2FA_ATTEMPTS = 5;
+export const OTP_TTL_MS = 5 * 60 * 1000;
+
 let activeChallenge = null;
 
 export const twoFactorService = {
@@ -15,7 +18,8 @@ export const twoFactorService = {
     activeChallenge = {
       email: user.email,
       code,
-      expiresAt: Date.now() + 5 * 60 * 1000,
+      expiresAt: Date.now() + OTP_TTL_MS,
+      attempts: 0,
     };
 
     const res = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
@@ -34,11 +38,12 @@ export const twoFactorService = {
     });
 
     if (!res.ok) {
+      activeChallenge = null;
       const errText = await res.text();
       throw new Error("No se pudo enviar el código al correo: " + errText);
     }
 
-    return { sent: true };
+    return { sent: true, expiresInSeconds: OTP_TTL_MS / 1000 };
   },
 
   verifyCode(inputCode) {
@@ -54,10 +59,23 @@ export const twoFactorService = {
       throw new Error("El código 2FA expiró. Solicita uno nuevo.");
     }
     if (clean !== activeChallenge.code) {
-      throw new Error("Código 2FA incorrecto. Revisa tu correo e intenta de nuevo.");
+      activeChallenge.attempts += 1;
+      const remaining = MAX_2FA_ATTEMPTS - activeChallenge.attempts;
+      if (remaining <= 0) {
+        activeChallenge = null;
+        throw new Error("Demasiados intentos fallidos (5/5). Solicita un nuevo código 2FA.");
+      }
+      throw new Error(
+        `Código 2FA incorrecto. Te quedan ${remaining} ${remaining === 1 ? "intento" : "intentos"}.`
+      );
     }
     activeChallenge = null;
     return { verified: true, token: `2fa_${crypto.randomUUID()}` };
+  },
+
+  getRemainingAttempts() {
+    if (!activeChallenge) return 0;
+    return Math.max(0, MAX_2FA_ATTEMPTS - activeChallenge.attempts);
   },
 
   clear() {

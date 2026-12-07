@@ -9,9 +9,29 @@ import { taskApi } from "../../data/remote/taskApi.js";
 const repository = new TaskRepositoryImpl();
 const useCases = makeTaskUseCases(repository);
 
+const PROTECTED_ROUTES = new Set(["feed", "create", "detail", "messages", "profile"]);
+
+export function isSessionVerified(user) {
+  return Boolean(
+    user &&
+      user.twoFactorVerified === true &&
+      typeof user.sessionToken === "string" &&
+      user.sessionToken.startsWith("2fa_")
+  );
+}
+
+function getInitialUser() {
+  const stored = cacheStorage.getUser();
+  if (isSessionVerified(stored)) return stored;
+  if (stored) cacheStorage.saveUser(null);
+  return null;
+}
+
+const initialUser = getInitialUser();
+
 export const AppViewModel = {
   state: {
-    route: cacheStorage.getUser() ? "feed" : "login",
+    route: initialUser ? "feed" : "login",
     authMode: "register",
     pending2FA: null,
     feedFilter: "Todas",
@@ -20,7 +40,7 @@ export const AppViewModel = {
     selectedDmId: null,
     profileTab: "wallet",
     historyFilter: "Todas",
-    user: cacheStorage.getUser(),
+    user: initialUser,
     selectedTaskId: null,
     tasks: [],
     dms: cacheStorage.getDms(),
@@ -37,6 +57,10 @@ export const AppViewModel = {
     this.listeners.forEach((fn) => fn(this.state));
   },
 
+  isAuthenticated() {
+    return isSessionVerified(this.state.user);
+  },
+
   async init() {
     this.state.tasks = await useCases.listTasks();
     this.state.dms = cacheStorage.getDms();
@@ -48,14 +72,43 @@ export const AppViewModel = {
       this.state.online = false;
       this.notify();
     });
+    window.addEventListener("hashchange", () => {
+      const target = window.location.hash.replace(/^#\/?/, "");
+      if (target) this.navigate(target);
+    });
+    const hashRoute = window.location.hash.replace(/^#\/?/, "");
+    if (hashRoute) {
+      this.navigate(hashRoute);
+      return;
+    }
+    if (!this.isAuthenticated()) {
+      this.state.route = "login";
+    }
     this.notify();
   },
 
   navigate(route, selectedTaskId = null) {
-    this.state.route = route;
+    const requested = PROTECTED_ROUTES.has(route) || route === "login" ? route : "feed";
+    if (requested !== "login" && !isSessionVerified(this.state.user)) {
+      this.state.route = "login";
+      this.state.selectedDmId = null;
+      if (typeof window !== "undefined" && window.location && window.location.hash !== "#login") {
+        window.history?.replaceState?.(null, "", "#login");
+      }
+      this.notify();
+      return false;
+    }
+    this.state.route = requested;
     if (selectedTaskId !== null) this.state.selectedTaskId = selectedTaskId;
     this.state.selectedDmId = null;
+    if (typeof window !== "undefined" && window.location) {
+      const nextHash = `#${requested}`;
+      if (window.location.hash !== nextHash) {
+        window.history?.replaceState?.(null, "", nextHash);
+      }
+    }
     this.notify();
+    return true;
   },
 
   setAuthMode(mode) {
@@ -80,25 +133,39 @@ export const AppViewModel = {
   },
 
   openDm(dmId) {
+    if (!this.isAuthenticated()) {
+      this.navigate("login");
+      return false;
+    }
     this.state.selectedDmId = dmId;
     this.state.route = "messages";
     this.notify();
+    return true;
   },
 
   closeDm() {
+    if (!this.isAuthenticated()) {
+      this.navigate("login");
+      return false;
+    }
     this.state.selectedDmId = null;
     this.state.route = "messages";
     this.notify();
+    return true;
   },
 
   openOrRequestDm({ peerName, peerRole, peerEmail }) {
+    if (!this.isAuthenticated()) {
+      this.navigate("login");
+      return false;
+    }
     let existing = this.state.dms.find((d) => d.peerEmail === peerEmail);
     if (!existing) {
       existing = {
         id: `dm-${Date.now()}`,
-        peerName,
-        peerRole,
-        peerEmail,
+        peerName: moderationService.sanitizePlainText(peerName),
+        peerRole: moderationService.sanitizePlainText(peerRole),
+        peerEmail: moderationService.sanitizePlainText(peerEmail),
         status: "pending_outgoing",
         messages: [],
       };
@@ -130,7 +197,7 @@ export const AppViewModel = {
   sendDmMessage(dmId, rawText) {
     const check = moderationService.validateText(rawText);
     if (!check.allowed) throw new Error(check.reason);
-    const sender = this.state.user?.fullName || "Yo";
+    const sender = moderationService.sanitizePlainText(this.state.user?.fullName || "Yo");
     const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     this.state.dms = this.state.dms.map((d) =>
       d.id === dmId
@@ -152,7 +219,7 @@ export const AppViewModel = {
   },
 
   async login({ email, password, firstName, lastNameP, lastNameM, role, roleCode }) {
-    if (!email || !email.includes("@")) {
+    if (!email || !email.includes("@") || /[<>]/.test(email)) {
       throw new Error("Ingresa un correo institucional válido.");
     }
     if (!password || password.length < 6) {
@@ -164,19 +231,27 @@ export const AppViewModel = {
       }
     }
 
+    const cleanProfileInput = {
+      email: email.trim(),
+      firstName: moderationService.sanitizePlainText(firstName),
+      lastNameP: moderationService.sanitizePlainText(lastNameP),
+      lastNameM: moderationService.sanitizePlainText(lastNameM),
+      role,
+    };
+
     let user = null;
     if (navigator.onLine) {
       if (this.state.authMode === "register") {
         await firebaseAuthApi.register(email, password);
-        user = cacheStorage.createUserProfile({ email, firstName, lastNameP, lastNameM, role });
+        user = cacheStorage.createUserProfile(cleanProfileInput);
         await taskApi.saveUserProfile(user);
       } else {
         await firebaseAuthApi.login(email, password);
         const cloudUser = await taskApi.fetchUserProfile(email);
-        user = cloudUser || cacheStorage.createUserProfile({ email, firstName, lastNameP, lastNameM, role });
+        user = cloudUser || cacheStorage.createUserProfile(cleanProfileInput);
       }
     } else {
-      user = cacheStorage.createUserProfile({ email, firstName, lastNameP, lastNameM, role });
+      user = cacheStorage.createUserProfile(cleanProfileInput);
     }
 
     await twoFactorService.sendChallengeEmail(user);
@@ -185,7 +260,13 @@ export const AppViewModel = {
   },
 
   async updateProfile(updates) {
-    const updated = { ...this.state.user, ...updates };
+    const sanitized = { ...updates };
+    for (const key of ["fullName", "department", "paymentMethod"]) {
+      if (typeof sanitized[key] === "string") {
+        sanitized[key] = moderationService.sanitizePlainText(sanitized[key]);
+      }
+    }
+    const updated = { ...this.state.user, ...sanitized };
     cacheStorage.saveUser(updated);
     this.state.user = updated;
     this.notify();
@@ -216,6 +297,9 @@ export const AppViewModel = {
   },
 
   async verify2FA(code) {
+    if (!this.state.pending2FA?.user) {
+      throw new Error("No hay una sesión pendiente de verificación 2FA.");
+    }
     const result = twoFactorService.verifyCode(code);
     const verifiedUser = {
       ...this.state.pending2FA.user,

@@ -9,34 +9,43 @@ const BLOCKED_TERMS = [
   "mierda",
 ];
 
+function normalizeForCheck(rawText) {
+  return String(rawText || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 export const moderationService = {
   sanitizePlainText(rawText) {
     return String(rawText || "")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
       .trim();
   },
 
   validateText(rawText) {
-    const clean = this.sanitizePlainText(rawText);
-    if (!clean) {
+    const raw = String(rawText || "").trim();
+    if (!raw) {
       return { allowed: false, reason: "El texto no puede estar vacío." };
     }
-    const lower = clean.toLowerCase();
-    const hit = BLOCKED_TERMS.find((word) => lower.includes(word));
+    const normalized = normalizeForCheck(raw);
+    const hit = BLOCKED_TERMS.find((word) => normalized.includes(word));
     if (hit) {
       return {
         allowed: false,
         reason: "Contenido bloqueado por moderación automática (lenguaje o tema inapropiado).",
       };
     }
-    if (/https?:\/\//i.test(clean)) {
+    if (/https?:\/\//i.test(raw)) {
       return {
         allowed: false,
-        reason: "Por seguridad, no se permiten enlaces externos en comentarios.",
+        reason: "Por seguridad, no se permiten enlaces externos en publicaciones o comentarios.",
       };
     }
-    return { allowed: true, cleanText: clean };
+    return { allowed: true, cleanText: this.sanitizePlainText(raw) };
   },
 
   async moderateImageWithCloudAI(_imageDataUrl) {

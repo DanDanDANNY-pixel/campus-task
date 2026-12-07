@@ -15,6 +15,15 @@ export function makeTaskUseCases(repository) {
       if (!payload.location) {
         throw new Error("Indica una ubicación o punto de encuentro.");
       }
+      const locationCheck = moderationService.validateText(payload.location);
+      if (!locationCheck.allowed) throw new Error(locationCheck.reason);
+
+      let cleanDeadline = "";
+      if (payload.deadline) {
+        const deadlineCheck = moderationService.validateText(payload.deadline);
+        if (!deadlineCheck.allowed) throw new Error(deadlineCheck.reason);
+        cleanDeadline = deadlineCheck.cleanText;
+      }
 
       if (payload.imageDataUrl) {
         const imgCheck = await moderationService.moderateImageWithCloudAI(payload.imageDataUrl);
@@ -34,6 +43,10 @@ export function makeTaskUseCases(repository) {
           ...payload,
           title: titleCheck.cleanText,
           description: descCheck.cleanText,
+          location: locationCheck.cleanText,
+          deadline: cleanDeadline,
+          authorName: moderationService.sanitizePlainText(payload.authorName || "Usuario"),
+          authorRole: moderationService.sanitizePlainText(payload.authorRole || "Estudiante"),
           reward,
         })
       );

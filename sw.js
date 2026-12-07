@@ -1,4 +1,4 @@
-const CACHE_NAME = "campus-task-v11";
+const CACHE_NAME = "campus-task-v12";
 const ASSETS = [
   "./",
   "./index.html",
