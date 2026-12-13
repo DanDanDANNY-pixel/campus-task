@@ -8,8 +8,10 @@ export function MessagesScreen(state) {
     const dm = dms.find((d) => d.id === state.selectedDmId);
     if (!dm) return '<main class="content"><div class="card">Conversación no encontrada.</div></main>';
 
-    const isIncomingPending = dm.status === "pending";
-    const isOutgoingPending = dm.status === "pending_outgoing";
+    const hasMutualReply = new Set((dm.messages || []).map((m) => m.sender)).size >= 2;
+    const effectiveStatus = hasMutualReply ? "accepted" : dm.status;
+    const isIncomingPending = effectiveStatus === "pending";
+    const isOutgoingPending = effectiveStatus === "pending_outgoing";
     const msgsHtml = (dm.messages || [])
       .map(
         (m) => `
@@ -31,7 +33,7 @@ export function MessagesScreen(state) {
               <h2 style="font-size:1.05rem;">${dm.peerName}</h2>
               <p class="meta">${dm.peerRole} · ${dm.peerEmail}</p>
             </div>
-            <span class="audience-pill">${dm.status === "accepted" ? "Activo" : "Solicitud"}</span>
+            <span class="audience-pill">${effectiveStatus === "accepted" ? "Activo" : "Solicitud"}</span>
           </div>
 
           ${

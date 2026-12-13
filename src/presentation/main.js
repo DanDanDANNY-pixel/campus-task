@@ -3,6 +3,8 @@ import { routes } from "./navigation/router.js";
 import { TopBar, SidebarNav, BottomNav } from "./components/uiKit.js";
 
 const appEl = document.getElementById("app");
+document.documentElement.removeAttribute("data-theme");
+try { localStorage.removeItem("campus_task_theme"); } catch {}
 
 function render(state) {
   const effectiveRoute = isSessionVerified(state.user) ? state.route : "login";

@@ -1,5 +1,6 @@
-import { ROLES } from "../../domain/models/Task.js";
+import { ROLES, canViewSecurityLogs } from "../../domain/models/Task.js";
 import { showToast } from "../components/uiKit.js";
+import { securityLogService } from "../../domain/services/securityLogService.js";
 
 function renderWalletTab(user) {
   const txRows = (user.transactions || [])
@@ -76,6 +77,8 @@ function renderHistoryTab(user, filter) {
   `;
 }
 
+
+
 function renderSettingsTab(user) {
   const roleOptions = ROLES.map(
     (r) => `<option value="${r}" ${user.role === r ? "selected" : ""}>${r}</option>`
@@ -90,8 +93,9 @@ function renderSettingsTab(user) {
           <input id="cfg-name" class="input" value="${user.fullName}" required />
         </div>
         <div class="form-group">
-          <label for="cfg-role">Rol principal</label>
-          <select id="cfg-role" class="select">${roleOptions}</select>
+          <label for="cfg-role">Rol principal (bloqueado)</label>
+          <input id="cfg-role" class="input" value="${user.role}" readonly disabled style="background:var(--bg); color:var(--text-muted); cursor:not-allowed;" />
+          <p class="meta" style="margin-top:4px;">El rol verificado en tu registro no se puede modificar aquí.</p>
         </div>
         <div class="form-group">
           <label for="cfg-dept">Área o Departamento</label>
@@ -122,6 +126,49 @@ function renderSettingsTab(user) {
   `;
 }
 
+
+function renderSecurityLogTab() {
+  const logs = securityLogService.getAll();
+  const rows = logs
+    .map((log) => {
+      const badgeColor =
+        log.severity === "CRITICAL"
+          ? "background:var(--danger-soft); color:var(--danger);"
+          : log.severity === "WARN"
+          ? "background:var(--warning-soft); color:#92400e;"
+          : "background:var(--primary-soft); color:var(--primary);";
+      return `
+        <div class="tx-item" style="align-items:flex-start; gap:10px;">
+          <div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:2px;">
+              <span class="status-pill" style="${badgeColor}">${log.event}</span>
+              <span class="meta">${log.localTime}</span>
+            </div>
+            <div style="font-size:0.84rem; color:var(--text);">${log.detail}</div>
+            <div class="meta">Usuario: ${log.email}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <div>
+          <h3 style="font-size:0.95rem;">Bitácora de Seguridad (2FA y Rutas)</h3>
+          <p class="meta">Registro cronológico de intentos fallidos, bloqueos y saltos de ruta.</p>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button id="export-logs-btn" class="btn btn-secondary btn-sm">Exportar JSON</button>
+          <button id="clear-logs-btn" class="btn btn-danger btn-sm">Limpiar</button>
+        </div>
+      </div>
+      ${rows || '<p class="meta">Sin eventos de seguridad registrados aún.</p>'}
+    </div>
+  `;
+}
+
 export function ProfileWalletScreen(state) {
   const user = state.user;
   if (!user) return "";
@@ -136,10 +183,14 @@ export function ProfileWalletScreen(state) {
     ? `<img src="${user.avatarDataUrl}" alt="Foto de perfil" class="avatar-img" />`
     : `<div class="avatar-img">${initials}</div>`;
 
+  const isAdmin = canViewSecurityLogs(user);
+
   let tabContent = "";
   if (state.profileTab === "wallet") tabContent = renderWalletTab(user);
   else if (state.profileTab === "history") tabContent = renderHistoryTab(user, state.historyFilter);
-  else tabContent = renderSettingsTab(user);
+  else if (state.profileTab === "security" && isAdmin) tabContent = renderSecurityLogTab();
+  else if (state.profileTab === "settings") tabContent = renderSettingsTab(user);
+  else tabContent = renderWalletTab(user);
 
   return `
     <main class="content">
@@ -172,9 +223,10 @@ export function ProfileWalletScreen(state) {
         </div>
       </section>
 
-      <div class="tabs-bar">
+      <div class="tabs-bar" style="grid-template-columns: repeat(${isAdmin ? 4 : 3}, 1fr);">
         <button class="tab-btn ${state.profileTab === "wallet" ? "active" : ""}" data-tab="wallet">Billetera</button>
         <button class="tab-btn ${state.profileTab === "history" ? "active" : ""}" data-tab="history">Historial</button>
+        ${isAdmin ? `<button class="tab-btn ${state.profileTab === "security" ? "active" : ""}" data-tab="security">Bitácora</button>` : ""}
         <button class="tab-btn ${state.profileTab === "settings" ? "active" : ""}" data-tab="settings">Configuración</button>
       </div>
 
@@ -229,7 +281,6 @@ ProfileWalletScreen.bind = (vm) => {
     e.preventDefault();
     vm.updateProfile({
       fullName: document.getElementById("cfg-name").value.trim(),
-      role: document.getElementById("cfg-role").value,
       department: document.getElementById("cfg-dept").value.trim(),
       photoMode: document.getElementById("cfg-photo-mode").value,
       dmPrivacy: document.getElementById("cfg-dm-privacy").value,
@@ -238,5 +289,19 @@ ProfileWalletScreen.bind = (vm) => {
     showToast("Perfil actualizado");
   });
 
+  document.getElementById("clear-logs-btn")?.addEventListener("click", () => {
+    securityLogService.clear();
+    vm.notify();
+    showToast("Bitácora limpiada");
+  });
+  document.getElementById("export-logs-btn")?.addEventListener("click", () => {
+    const data = JSON.stringify(securityLogService.getAll(), null, 2);
+    const blob = new Blob([data], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "campus-task-security-logs.json";
+    a.click();
+    showToast("Bitácora exportada");
+  });
   document.getElementById("logout-btn")?.addEventListener("click", () => vm.logout());
 };

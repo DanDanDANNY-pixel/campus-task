@@ -1,16 +1,23 @@
-const CACHE_NAME = "campus-task-v12";
+const CACHE_NAME = "campus-task-v21";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./src/assets/img/cafe-sandwich.svg",
+  "./src/assets/img/torneo-voleibol.svg",
+  "./src/assets/img/feria-empleo.svg",
+  "./src/assets/img/termo-azul.svg",
+  "./src/assets/img/calculadora.svg",
+  "./src/assets/img/wifi-mantenimiento.svg",
   "./src/assets/css/variables.css",
   "./src/assets/css/styles.css",
   "./src/domain/models/Task.js",
   "./src/domain/repository/TaskRepository.js",
   "./src/domain/services/moderationService.js",
   "./src/domain/services/twoFactorService.js",
+  "./src/domain/services/securityLogService.js",
   "./src/domain/usecases/taskUseCases.js",
   "./src/data/local/cacheStorage.js",
   "./src/data/remote/firebaseConfig.js",
@@ -45,6 +52,14 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && res.type === "basic") {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request, { ignoreSearch: true }))
   );
 });

@@ -13,14 +13,15 @@ export class TaskRepositoryImpl extends TaskRepository {
       try {
         const remoteTasks = await taskApi.fetchTasks();
         if (remoteTasks.length > 0) {
-          cacheStorage.saveTasks(remoteTasks);
-          return remoteTasks;
+          const merged = cacheStorage.mergeWithSeeds(remoteTasks);
+          cacheStorage.saveTasks(merged);
+          return merged;
         }
       } catch (err) {
         console.warn("Firestore offline/fallback:", err.message);
       }
     }
-    return localTasks;
+    return cacheStorage.mergeWithSeeds(localTasks);
   }
 
   async create(task) {
@@ -52,6 +53,7 @@ export class TaskRepositoryImpl extends TaskRepository {
   }
 
   async delete(id) {
+    cacheStorage.markSeedDeleted(id);
     const tasks = cacheStorage.getTasks();
     const next = tasks.filter((t) => t.id !== id);
     cacheStorage.saveTasks(next);

@@ -2,9 +2,11 @@ import { TaskRepositoryImpl } from "../../data/repositories/TaskRepositoryImpl.j
 import { makeTaskUseCases } from "../../domain/usecases/taskUseCases.js";
 import { moderationService } from "../../domain/services/moderationService.js";
 import { twoFactorService } from "../../domain/services/twoFactorService.js";
+import { securityLogService } from "../../domain/services/securityLogService.js";
 import { cacheStorage } from "../../data/local/cacheStorage.js";
 import { firebaseAuthApi } from "../../data/remote/firebaseConfig.js";
 import { taskApi } from "../../data/remote/taskApi.js";
+import { canViewSecurityLogs, ROLE_AUTH_CODES } from "../../domain/models/Task.js";
 
 const repository = new TaskRepositoryImpl();
 const useCases = makeTaskUseCases(repository);
@@ -23,7 +25,10 @@ export function isSessionVerified(user) {
 function getInitialUser() {
   const stored = cacheStorage.getUser();
   if (isSessionVerified(stored)) return stored;
-  if (stored) cacheStorage.saveUser(null);
+  if (stored) {
+    securityLogService.record("SESSION_TAMPER_DETECTED", { email: stored.email || "desconocido", detail: "Sesión local sin verificación 2FA válida; sesión purgada", severity: "CRITICAL" });
+    cacheStorage.saveUser(null);
+  }
   return null;
 }
 
@@ -90,6 +95,11 @@ export const AppViewModel = {
   navigate(route, selectedTaskId = null) {
     const requested = PROTECTED_ROUTES.has(route) || route === "login" ? route : "feed";
     if (requested !== "login" && !isSessionVerified(this.state.user)) {
+      securityLogService.record("ROUTE_BYPASS_ATTEMPT", {
+        email: this.state.pending2FA?.user?.email || "no_autenticado",
+        detail: `Intento de acceso directo a #${requested} sin completar 2FA`,
+        severity: "CRITICAL",
+      });
       this.state.route = "login";
       this.state.selectedDmId = null;
       if (typeof window !== "undefined" && window.location && window.location.hash !== "#login") {
@@ -199,18 +209,31 @@ export const AppViewModel = {
     if (!check.allowed) throw new Error(check.reason);
     const sender = moderationService.sanitizePlainText(this.state.user?.fullName || "Yo");
     const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    this.state.dms = this.state.dms.map((d) =>
-      d.id === dmId
-        ? { ...d, messages: [...(d.messages || []), { sender, text: check.cleanText, time }] }
-        : d
-    );
+    this.state.dms = this.state.dms.map((d) => {
+      if (d.id !== dmId) return d;
+      const nextMessages = [...(d.messages || []), { sender, text: check.cleanText, time }];
+      const distinctSenders = new Set(nextMessages.map((m) => m.sender));
+      const nextStatus = distinctSenders.size >= 2 ? "accepted" : d.status;
+      return { ...d, status: nextStatus, messages: nextMessages };
+    });
     cacheStorage.saveDms(this.state.dms);
     this.notify();
   },
 
   setProfileTab(tab) {
+    if (tab === "security" && !canViewSecurityLogs(this.state.user)) {
+      securityLogService.record("UNAUTHORIZED_LOG_ACCESS", {
+        email: this.state.user?.email || "desconocido",
+        detail: "Intento de acceso a Bitácora sin rol administrativo",
+        severity: "CRITICAL",
+      });
+      this.state.profileTab = "wallet";
+      this.notify();
+      return false;
+    }
     this.state.profileTab = tab;
     this.notify();
+    return true;
   },
 
   setHistoryFilter(filter) {
@@ -226,8 +249,9 @@ export const AppViewModel = {
       throw new Error("La contraseña debe tener al menos 6 caracteres.");
     }
     if (this.state.authMode === "register" && role !== "Estudiante") {
-      if (roleCode !== "CAMPUS-2026") {
-        throw new Error("Código de autorización inválido para ese rol (usa CAMPUS-2026 en modo demo).");
+      const expectedCode = ROLE_AUTH_CODES[role];
+      if (!expectedCode || roleCode !== expectedCode) {
+        throw new Error(`Código de autorización inválido para ${role}.`);
       }
     }
 
@@ -259,8 +283,26 @@ export const AppViewModel = {
     this.notify();
   },
 
+
+  async requestPasswordReset(email) {
+    const cleanEmail = (email || "").trim();
+    if (!cleanEmail || !cleanEmail.includes("@") || /[<>]/.test(cleanEmail)) {
+      throw new Error("Ingresa tu correo institucional arriba para enviarte el enlace.");
+    }
+    if (navigator.onLine) {
+      await firebaseAuthApi.resetPassword(cleanEmail);
+    }
+    securityLogService.record("PASSWORD_RESET_REQUESTED", {
+      email: cleanEmail,
+      detail: "Solicitud de restablecimiento de contraseña enviada vía Firebase Auth",
+      severity: "INFO",
+    });
+    return true;
+  },
+
   async updateProfile(updates) {
     const sanitized = { ...updates };
+    delete sanitized.role;
     for (const key of ["fullName", "department", "paymentMethod"]) {
       if (typeof sanitized[key] === "string") {
         sanitized[key] = moderationService.sanitizePlainText(sanitized[key]);
@@ -366,6 +408,12 @@ export const AppViewModel = {
 
   async reportPost(id) {
     await useCases.reportPost(id);
+    this.state.tasks = await useCases.listTasks();
+    this.notify();
+  },
+
+  async toggleHidePost(id) {
+    await useCases.toggleHidePost(id, this.state.user);
     this.state.tasks = await useCases.listTasks();
     this.notify();
   },

@@ -1,4 +1,4 @@
-import { canDeletePost, createTask } from "../models/Task.js";
+import { canDeletePost, canHidePost, createTask } from "../models/Task.js";
 import { moderationService } from "../services/moderationService.js";
 
 export function makeTaskUseCases(repository) {
@@ -66,6 +66,16 @@ export function makeTaskUseCases(repository) {
     },
 
     reportPost: (id) => repository.update(id, { reported: true }),
+
+    toggleHidePost: async (id, user) => {
+      if (!canHidePost(user)) {
+        throw new Error("Solo Coordinadores, Soporte TI o Administradores pueden ocultar publicaciones.");
+      }
+      const tasks = await repository.getAll();
+      const target = tasks.find((t) => t.id === id);
+      if (!target) throw new Error("Publicación no encontrada.");
+      return repository.update(id, { hidden: !target.hidden });
+    },
 
     addChatMessage: async (id, sender, rawText) => {
       const check = moderationService.validateText(rawText);

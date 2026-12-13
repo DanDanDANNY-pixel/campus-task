@@ -1,11 +1,13 @@
-import { canUserSeePost } from "../../domain/models/Task.js";
+import { canUserSeePost, canHidePost } from "../../domain/models/Task.js";
 import { showToast } from "../components/uiKit.js";
 
 const FILTERS = ["Todas", "Tarea", "Evento", "Objeto perdido", "Aviso"];
 
 export function FeedScreen(state) {
+  const canModerate = canHidePost(state.user);
   const visibleTasks = state.tasks
     .filter((t) => !t.reported)
+    .filter((t) => !t.hidden || canModerate)
     .filter((t) => canUserSeePost(t, state.user))
     .filter((t) => state.feedFilter === "Todas" || (t.type || "Tarea") === state.feedFilter);
 
@@ -62,6 +64,7 @@ export function FeedScreen(state) {
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V4h13l-2 4 2 4H4"/></svg>
                   </button>
                 </div>
+                ${task.hidden ? `<span class="status-pill" style="background:var(--warning-soft); color:#92400e;">Oculta</span>` : ""}
                 <span class="audience-pill">${task.audience || "Toda la comunidad"}</span>
               </div>
 

@@ -17,7 +17,27 @@ export const ROLES = [
   "Administrador",
 ];
 
-export const ADMIN_ROLES = ["Administrador", "Coordinador", "Soporte TI"];
+export const ADMIN_ROLES = ["Administrador", "Soporte TI"];
+export const HIDE_POST_ROLES = ["Administrador", "Soporte TI", "Coordinador"];
+export const ROLE_AUTH_CODES = {
+  Docente: "DOC-2026",
+  Coordinador: "COORD-2026",
+  Administrativo: "ADMON-2026",
+  "Soporte TI": "TI-2026",
+  "Mantenimiento / Operativo": "MANT-2026",
+  Administrador: "ADMIN-2026",
+};
+
+export function canHidePost(user) {
+  return Boolean(user && HIDE_POST_ROLES.includes(user.role));
+}
+
+
+export const SECURITY_LOG_ROLES = ["Administrador", "Soporte TI"];
+
+export function canViewSecurityLogs(user) {
+  return Boolean(user && SECURITY_LOG_ROLES.includes(user.role));
+}
 
 export function canDeletePost(post, user) {
   if (!user) return false;
@@ -57,6 +77,7 @@ export function createTask({
   likes = 0,
   likedByMe = false,
   reported = false,
+  hidden = false,
   status = "Disponible",
   messages = [],
   createdAt = new Date().toISOString(),
@@ -77,6 +98,7 @@ export function createTask({
     likes,
     likedByMe,
     reported,
+    hidden,
     status,
     messages,
     createdAt,

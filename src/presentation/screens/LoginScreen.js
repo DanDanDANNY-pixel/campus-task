@@ -1,4 +1,4 @@
-import { ROLES } from "../../domain/models/Task.js";
+import { ROLES, ROLE_AUTH_CODES } from "../../domain/models/Task.js";
 import { showToast } from "../components/uiKit.js";
 
 export function LoginScreen(state) {
@@ -64,7 +64,7 @@ export function LoginScreen(state) {
               </select>
             </div>
             <div class="form-group" id="role-code-group" style="display:none;">
-              <label for="role-code">Código de autorización institucional (demo: CAMPUS-2026)</label>
+              <label id="role-code-label" for="role-code">Código de autorización institucional</label>
               <input id="role-code" class="input" placeholder="Ingresa el código asignado por TI" />
             </div>
           `
@@ -81,6 +81,11 @@ export function LoginScreen(state) {
           <button type="submit" class="btn btn-primary">
             ${isRegister ? "Registrarme e ingresar" : "Ingresar"}
           </button>
+          ${
+            !isRegister
+              ? `<button type="button" id="forgot-password-btn" class="btn btn-secondary" style="margin-top:8px;">¿Olvidaste tu contraseña?</button>`
+              : ""
+          }
         </form>
       </div>
     </main>
@@ -116,9 +121,24 @@ LoginScreen.bind = (vm, state) => {
 
   const roleSelect = document.getElementById("reg-role");
   const codeGroup = document.getElementById("role-code-group");
+  const codeLabel = document.getElementById("role-code-label");
   roleSelect?.addEventListener("change", () => {
-    const needsCode = roleSelect.value !== "Estudiante";
+    const selected = roleSelect.value;
+    const needsCode = selected !== "Estudiante";
     if (codeGroup) codeGroup.style.display = needsCode ? "flex" : "none";
+    if (codeLabel && needsCode) {
+      codeLabel.textContent = `Código de autorización para ${selected} (demo: ${ROLE_AUTH_CODES[selected] || "CAMPUS-2026"})`;
+    }
+  });
+
+  document.getElementById("forgot-password-btn")?.addEventListener("click", async () => {
+    const email = document.getElementById("email")?.value.trim();
+    try {
+      await vm.requestPasswordReset(email);
+      showToast("Si el correo está registrado, recibirás un enlace de recuperación en tu bandeja o spam.");
+    } catch (err) {
+      showToast(err.message || "No se pudo enviar el enlace de recuperación.");
+    }
   });
 
   document.getElementById("login-form")?.addEventListener("submit", async (e) => {

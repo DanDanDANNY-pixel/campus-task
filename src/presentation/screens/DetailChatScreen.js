@@ -1,4 +1,4 @@
-import { canDeletePost } from "../../domain/models/Task.js";
+import { canDeletePost, canHidePost } from "../../domain/models/Task.js";
 import { showToast } from "../components/uiKit.js";
 
 export function DetailChatScreen(state) {
@@ -9,6 +9,7 @@ export function DetailChatScreen(state) {
   const isTask = type === "Tarea";
   const isMine = task.requesterEmail === state.user?.email;
   const allowDelete = canDeletePost(task, state.user);
+  const allowHide = canHidePost(state.user);
   const typeClass = type.toLowerCase().replace(/\s+/g, "-");
   const actionLabel = isTask
     ? "Aceptar tarea"
@@ -56,6 +57,7 @@ export function DetailChatScreen(state) {
           ${task.status === "Disponible" ? `<button id="accept-btn" class="btn btn-primary btn-sm">${actionLabel}</button>` : ""}
           ${task.status === "En proceso" ? '<button id="complete-btn" class="btn btn-primary btn-sm">Marcar completada</button>' : ""}
           ${!isMine ? '<button id="dm-author-btn" class="btn btn-secondary btn-sm">Enviar DM al autor</button>' : ""}
+          ${allowHide ? `<button id="hide-btn" class="btn btn-secondary btn-sm">${task.hidden ? "Mostrar publicación" : "Ocultar publicación"}</button>` : ""}
           ${allowDelete ? '<button id="delete-btn" class="btn btn-danger btn-sm">Eliminar</button>' : ""}
         </div>
       </div>
@@ -94,6 +96,14 @@ DetailChatScreen.bind = (vm, state) => {
       peerRole: task.authorRole || "Miembro",
       peerEmail: task.requesterEmail || "usuario@campus.edu.mx",
     });
+  });
+  document.getElementById("hide-btn")?.addEventListener("click", async () => {
+    try {
+      await vm.toggleHidePost(id);
+      showToast(task?.hidden ? "Publicación visible nuevamente" : "Publicación ocultada del feed");
+    } catch (err) {
+      showToast(err.message);
+    }
   });
   document.getElementById("delete-btn")?.addEventListener("click", async () => {
     try {
